@@ -31,14 +31,24 @@ import psutil
 from datetime import datetime
 
 load_dotenv()
-BOT_TOKEN = getenv("TELEGRAM_TOKEN")
-BOT_TOKEN = str(BOT_TOKEN)
-
+# ----- Get Allowed USER IDs - Method 1 ----
 # Read String and Convert it to List
 allowed_ids_str = getenv("ALLOWED_USER_IDS", "[]") # Define default value
 ALLOWED_USER_IDS = set(json.loads(allowed_ids_str))
 
-#ALLOWED_USER_IDS = {9135401858}
+# ----- Get Allowed USER IDs - Method 2 ----
+# ALLOWED_USER_ID = {
+#     int(x.strip())
+#     for x in getenv("ALLOWED_USER_ID", "").split(",")
+#     if x.strip().isdigit()
+# }
+# How Define in .env
+#ALLOWED_USER_ID=9135401858,2365986,2368989
+
+# ----- Get Bot Token ----
+BOT_TOKEN = getenv("TELEGRAM_TOKEN")
+BOT_TOKEN = str(BOT_TOKEN)
+
 MAX_MESSAGE_LENGTH = 4000
 
 def is_authorized(update: Update) -> bool:
@@ -69,17 +79,31 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
         return
-    help_text = (
-        "Available commands:\n"
-        "/start  - Start the bot\n"
-        "/help   - Show this help message\n"
-        "/cmd   -  Run system command based on OS\n"
-        "/clipboard   -  Get Clipboard Data\n"
-        "/screenshot - Take a screenshot and send it\n\n"
-        "Any other text will be executed as a system command "
-        "(PowerShell on Windows / shell on Linux/macOS)."
+    help_text = """
+            <b>Available commands</b>
+
+            <b> Basic Commands </b>
+            <code>
+            /start  - Start the bot
+            /help   - Show this help message 
+            </code>
+
+            <b> Command Execution </b>
+            <code>
+            /cmd   -  Run system command based on OS(PowerShell on Windows / shell on Linux/macOS)
+            </code>
+
+            <b> Custom Functions </b>
+            <code>
+            /clipboard   -  Get Clipboard Data 
+            /screenshot  - Take Screenshot and Send to Telegram Bot
+            </code>
+            """
+
+    await update.message.reply_text(
+        help_text,
+        parse_mode="HTML"
     )
-    await update.message.reply_text(help_text)
 
 async def echo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
