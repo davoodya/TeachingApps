@@ -1,3 +1,4 @@
+#### ----- Imports ----- ####
 # For Security & Dotenv
 from dotenv import load_dotenv
 from os import getenv
@@ -31,13 +32,14 @@ import platform
 import psutil
 from datetime import datetime
 
+#### ----- Load CONSTANTS from .env ----- ####
 load_dotenv()
-# ----- Get Allowed USER IDs - Method 1 ----
+# --- Get Allowed USER IDs - Method 1
 # Read String and Convert it to List
 allowed_ids_str = getenv("ALLOWED_USER_IDS", "[]") # Define default value
 ALLOWED_USER_IDS = set(json.loads(allowed_ids_str))
 
-# ----- Get Allowed USER IDs - Method 2 ----
+# --- Get Allowed USER IDs - Method 2
 # ALLOWED_USER_ID = {
 #     int(x.strip())
 #     for x in getenv("ALLOWED_USER_ID", "").split(",")
@@ -46,15 +48,16 @@ ALLOWED_USER_IDS = set(json.loads(allowed_ids_str))
 # How Define in .env
 #ALLOWED_USER_ID=9135401858,2365986,2368989
 
-# ----- Get Bot Token ----
+# --- Get Bot Token
 BOT_TOKEN = getenv("TELEGRAM_TOKEN")
 BOT_TOKEN = str(BOT_TOKEN)
 
-# ----- Get Proxy URL ----
+# --- Get Proxy URL
 #PROXY_URL = getenv("PROXY_URL")
 PROXY_URL = getenv("PROXY_URL", "").strip() or None
 MAX_MESSAGE_LENGTH = 4000
 
+#### ----- Security Mechanism ----- ####
 def is_authorized(update: Update) -> bool:
     # Users , Users from Group or Channel, Clickable
     user = update.effective_user
@@ -66,8 +69,9 @@ def is_authorized(update: Update) -> bool:
     # if define = True | if not define = False
     return user.id in ALLOWED_USER_IDS
 
-# Section 1: Commands Functions
+#### ----- Functions for Commands ----- ####
 
+# --- Start Command bind to /start
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
@@ -80,6 +84,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         - Allow Access for: {ALLOWED_USER_IDS}\n
         """)
 
+# --- Help Command bind to /help
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
@@ -88,22 +93,25 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     help_text = """
             <b>Available commands</b>
 
-            <b> Basic Commands </b>
-            
+            <b> Basic Commands </b>            
             <code>/start</code>  - Start the bot
             <code>/help</code>   - Show this help message 
-            
 
             <b> Command Execution </b>
-            <code>
-            /cmd   -  Run system command based on OS(PowerShell on Windows / shell on Linux/macOS)
-            </code>
+            <code>/cmd</code>  -  Run system command based on OS(PowerShell on Windows / shell on Linux/macOS)
+            Example: <code>/cmd ipconfig</code> - <code>/cmd whoami</code>
 
             <b> Custom Functions </b>
-            <code>
+            <code>/clipboard</code>   -  Get Clipboard Data 
+            <code>/screenshot</code>  - Take Screenshot from Primary Monitor
+            <code>/screenshot multi</code>  - Take Screenshot from All Monitors
+            
+            <b> Test </b>
+            <pre>
             /clipboard   -  Get Clipboard Data 
-            /screenshot  - Take Screenshot and Send to Telegram Bot
-            </code>
+            /screenshot  - Take Screenshot from Primary Monitor
+            /screenshot multi  - Take Screenshot from All Monitors
+            </pre>
             """
 
     await update.message.reply_text(
@@ -111,21 +119,19 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         parse_mode="HTML"
     )
 
+# --- Echo Command bind to /echo
+""" send user message to user """
 async def echo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
         return
+
     echo_text = update.message.text
     echo_text = echo_text.split("/echo")
     await update.message.reply_text(echo_text[1])
 
-async def non_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_authorized(update):
-        await update.message.reply_text("⛔ You don't not Access to this Bot.")
-        return
-    await update.message.reply_text("Command not Available, See /help for Available Commands.")
-
-async def clpboard(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+# --- Get Clipboard Command bind to /clipboard
+async def get_clipboard(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
         return
@@ -140,6 +146,8 @@ async def clpboard(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     # else:
     #     await update.message.reply_text(f"Cipboard: \n {clipbrd.stdout}")
 
+# --- Run System Commands - bind to /cmd
+""" below function used for running shell commands based on os """
 async def run_system_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
@@ -195,11 +203,18 @@ async def run_system_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
     except Exception as e:
         await update.message.reply_text(f"[ERROR]\n {e}")
 
-async def screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+# --- Help Command bind to /screenshot
+""" take screenshot from primary monitor or all monitors and send it to telegram bot"""
+async def screenshot_primary(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
         return
 
+    # send upload photo status
+    await context.bot.send_chat_action(
+        chat_id=update.effective_chat.id,
+        action=ChatAction.UPLOAD_PHOTO
+    )
     await update.message.reply_text("Taking screenshot...")
 
     try:
@@ -217,8 +232,7 @@ async def screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     except Exception as e:
         await update.message.reply_text(f"Error taking screenshot:\n{e}")
 
-async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
-    print(f"Update {update} caused error {context.error}")
+
 
 # ---------- Sys Info & Net Info Functions ----------
 # ---------- Helper functions ----------
@@ -338,6 +352,16 @@ async def netinfo_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     except Exception as e:
         await update.message.reply_text(f"❌ Failed to retrieve network information:\n`{e}`")
 
+# --- Bind for User Normal Messages (non of available commands)
+async def non_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_authorized(update):
+        await update.message.reply_text("⛔ You don't not Access to this Bot.")
+        return
+    await update.message.reply_text("Command not Available, See /help for Available Commands.")
+
+# --- Error Handling for Telegram Bot
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    print(f"Update {update} caused error {context.error}")
 
 # Section 2: Connect to Telegram Bot, Register Commands
 def main():
@@ -368,7 +392,7 @@ def main():
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("echo", echo))
-    application.add_handler(CommandHandler("clipboard", clpboard))
+    application.add_handler(CommandHandler("clipboard", get_clipboard))
     application.add_handler(CommandHandler("cmd", run_system_command))
     application.add_handler(CommandHandler("screenshot", screenshot))
     application.add_handler(CommandHandler("sysinfo", sysinfo_command))
