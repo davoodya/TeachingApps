@@ -436,6 +436,7 @@ def main():
     application.add_handler(CommandHandler("clipboard", get_clipboard))
     application.add_handler(CommandHandler("cmd", run_system_command))
     application.add_handler(CommandHandler("screenshot_primary", screenshot_primary))
+    application.add_handler(CommandHandler("screenshot", screenshot))
     application.add_handler(CommandHandler("sysinfo", sysinfo_command))
     application.add_handler(CommandHandler("netinfo", netinfo_command))
 
