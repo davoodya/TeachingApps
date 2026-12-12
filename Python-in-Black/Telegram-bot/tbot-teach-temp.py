@@ -2,7 +2,7 @@
 from dotenv import load_dotenv
 from os import getenv
 import json
-
+import asyncio
 # For Run System Commands
 from subprocess import run, getoutput, TimeoutExpired
 import html
@@ -17,7 +17,8 @@ from telegram.ext import (
     filters,
     ContextTypes,
 )
-
+# HTTPXRequest for Proxy support
+from telegram.request import HTTPXRequest
 
 #for screenshot
 import io
@@ -49,6 +50,9 @@ ALLOWED_USER_IDS = set(json.loads(allowed_ids_str))
 BOT_TOKEN = getenv("TELEGRAM_TOKEN")
 BOT_TOKEN = str(BOT_TOKEN)
 
+# ----- Get Proxy URL ----
+#PROXY_URL = getenv("PROXY_URL")
+PROXY_URL = getenv("PROXY_URL", "").strip() or None
 MAX_MESSAGE_LENGTH = 4000
 
 def is_authorized(update: Update) -> bool:
@@ -68,6 +72,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
         return
+
     await update.message.reply_text(f"""
         Hello! Welcome to your bot.\n
         - Telegram Bot Running...\n
@@ -79,14 +84,15 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
         return
+
     help_text = """
             <b>Available commands</b>
 
             <b> Basic Commands </b>
-            <code>
-            /start  - Start the bot
-            /help   - Show this help message 
-            </code>
+            
+            <code>/start</code>  - Start the bot
+            <code>/help</code>   - Show this help message 
+            
 
             <b> Command Execution </b>
             <code>
@@ -338,8 +344,25 @@ def main():
 
     # USER_ID = getenv("TELEGRAM_USER_ID")
 
-    # Connect Python Script to Telegram Bot
-    application = ApplicationBuilder().token(BOT_TOKEN).build()
+    # Build a Telegram Bot - Without Proxy
+    # application = ApplicationBuilder().token(BOT_TOKEN).build()
+
+    # Build a Telegram Bot - Proxy
+    # *** NEW: Configure proxy if PROXY_URL is set and not empty ***
+    builder = ApplicationBuilder().token(BOT_TOKEN)
+
+    if PROXY_URL and PROXY_URL.strip():
+        print(f"🔌 Using proxy: {PROXY_URL}")
+        # Create request objects with proxy for both sending and receiving updates
+        request = HTTPXRequest(proxy=PROXY_URL)
+        get_updates_request = HTTPXRequest(proxy=PROXY_URL)
+        builder.request(request).get_updates_request(get_updates_request)
+    else:
+        print("🌐 No proxy configured. Using direct connection.")
+
+    # Build the application
+    application = builder.build()
+
 
     # Register Commands
     application.add_handler(CommandHandler("start", start))
