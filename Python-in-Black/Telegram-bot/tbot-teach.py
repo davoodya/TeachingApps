@@ -71,7 +71,7 @@ def is_authorized(update: Update) -> bool:
 
 #### ----- Functions for Commands ----- ####
 
-# --- Start Command bind to /start
+# ==================== START - /start ====================
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
@@ -84,7 +84,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         - Allow Access for: {ALLOWED_USER_IDS}\n
         """)
 
-# --- Help Command bind to /help
+# ==================== HELP - /help ====================
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
@@ -119,9 +119,9 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         parse_mode="HTML"
     )
 
-# --- Echo Command bind to /echo
-""" send user message to user """
+# ==================== ECHO User Message - /echo ====================
 async def echo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """ send user message to user """
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
         return
@@ -130,8 +130,9 @@ async def echo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     echo_text = echo_text.split("/echo")
     await update.message.reply_text(echo_text[1])
 
-# --- Get Clipboard Command bind to /clipboard
+# ==================== Clipboard - /clipboard ====================
 async def get_clipboard(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """ Obtain Clipboard Data and send it to telegram """
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
         return
@@ -146,9 +147,9 @@ async def get_clipboard(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     # else:
     #     await update.message.reply_text(f"Cipboard: \n {clipbrd.stdout}")
 
-# --- Run System Commands - bind to /cmd
-""" below function used for running shell commands based on os """
+# ==================== Run System Commands - /cmd ====================
 async def run_system_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """ below function used for running shell commands based on os """
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
         return
@@ -203,9 +204,9 @@ async def run_system_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
     except Exception as e:
         await update.message.reply_text(f"[ERROR]\n {e}")
 
-# --- Help Command bind to /screenshot
-""" take screenshot from primary monitor or all monitors and send it to telegram bot"""
+# ==================== SCREENSHOT-PRIMARY - /screenshot-primary ====================
 async def screenshot_primary(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """ take screenshot from primary monitor or all monitors and send it to telegram bot. """
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
         return
@@ -233,9 +234,51 @@ async def screenshot_primary(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await update.message.reply_text(f"Error taking screenshot:\n{e}")
 
 
+# ==================== SCREENSHOT - /screenshot ====================
+async def screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_authorized(update):
+        return await update.message.reply_text("Access denied.")
+        # check multi monitor or not
+    multi = bool(context.args and context.args[0].lower() == "multi")
 
-# ---------- Sys Info & Net Info Functions ----------
-# ---------- Helper functions ----------
+    # send upload photo action
+    await context.bot.send_chat_action(update.effective_chat.id, ChatAction.UPLOAD_PHOTO)
+    await update.message.reply_text("Taking screenshot...")
+
+    try:
+        with MSS() as sct:
+            if multi:
+                # All monitors
+                for i, monitor in enumerate(sct.monitors[1:], 1):
+                    sct_img = sct.grab(monitor)
+                    img = Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
+                    bio = io.BytesIO()
+                    bio.name = f"monitor_{i}.png"
+                    img.save(bio, "PNG")
+                    bio.seek(0)
+                    await update.message.reply_photo(photo=bio, caption=f"Monitor {i}")
+            else:
+                # Primary monitor only
+                monitor = sct.monitors[1]
+                sct_img = sct.grab(monitor)
+                img = Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
+                bio = io.BytesIO()
+                bio.name = "screenshot.png"
+                img.save(bio, "PNG")
+                bio.seek(0)
+                await update.message.reply_photo(photo=bio, caption="Screenshot")
+    except Exception as e:
+        await update.message.reply_text(f"Error: {html.escape(str(e))}")
+
+
+
+
+
+
+
+
+# ==================== Helper Functions ====================
+# --- Helper functions for sysinfo & netinfo Functions
 def _bytes_to_gb(bytes_val: int) -> float:
     """Convert bytes to gigabytes with two decimal places."""
     return round(bytes_val / (1024**3), 2)
@@ -248,15 +291,14 @@ def _format_uptime(seconds: float) -> str:
     return f"{days} days, {hours} hours, {minutes} minutes"
 
 async def _send_long_message(update: Update, text: str) -> None:
-    """Send a long message in chunks (Telegram's 4096-char limit)."""
+    """ Send a long message in chunks (Telegram's 4096-char limit)."""
     max_len = 4000
     for i in range(0, len(text), max_len):
         await update.message.reply_text(text[i:i + max_len])
 
-# ---------- /sysinfo handler ----------
-
+# ==================== System Info - /sysinfo ====================
 async def sysinfo_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Collect and send full system information."""
+    """ Collect and Send System & Hardware Information. """
     try:
         # OS information
         uname = platform.uname()
@@ -311,10 +353,9 @@ async def sysinfo_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await update.message.reply_text(f"❌ Failed to retrieve system information:\n`{e}`")
 
 
-# /netinfo
-
+# ==================== Net Info - /netinfo ====================
 async def netinfo_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Collect and send network information."""
+    """ Collect and send network information. """
     try:
         lines = ["🌐 **Network Information**", ""]
 
@@ -352,7 +393,7 @@ async def netinfo_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     except Exception as e:
         await update.message.reply_text(f"❌ Failed to retrieve network information:\n`{e}`")
 
-# --- Bind for User Normal Messages (non of available commands)
+# --- Bind for User Normal Messages (none of available commands)
 async def non_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
@@ -394,7 +435,7 @@ def main():
     application.add_handler(CommandHandler("echo", echo))
     application.add_handler(CommandHandler("clipboard", get_clipboard))
     application.add_handler(CommandHandler("cmd", run_system_command))
-    application.add_handler(CommandHandler("screenshot", screenshot))
+    application.add_handler(CommandHandler("screenshot_primary", screenshot_primary))
     application.add_handler(CommandHandler("sysinfo", sysinfo_command))
     application.add_handler(CommandHandler("netinfo", netinfo_command))
 
