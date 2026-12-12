@@ -18,7 +18,7 @@ import numpy as np
 import psutil
 import pyaudio
 from dotenv import load_dotenv
-from mss import mss
+from mss import MSS
 from PIL import Image
 from telegram import BotCommand, Update
 from telegram.constants import ChatAction
@@ -181,6 +181,7 @@ async def cwd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ==================== /cmd ====================
+
 async def cmd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_authorized(update):
         return await update.message.reply_text("Access denied.")
@@ -234,28 +235,36 @@ async def cmd_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ==================== SCREENSHOT ====================
 async def screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # Access Check
     if not is_authorized(update):
         return await update.message.reply_text("Access denied.")
 
+    # Check multi monitor or not
     multi = bool(context.args and context.args[0].lower() == "multi")
 
+    # Send upload photo action
     await context.bot.send_chat_action(update.effective_chat.id, ChatAction.UPLOAD_PHOTO)
     await update.message.reply_text("Taking screenshot...")
 
     try:
-        with mss() as sct:
+        # Take Screenshot and Write it Memory
+        with MSS() as sct:
+            # All monitors
             if multi:
-                # All monitors
                 for i, monitor in enumerate(sct.monitors[1:], 1):
+                    # take raw screenshot
                     sct_img = sct.grab(monitor)
+                    # convert raw screenshot to an image
                     img = Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
+                    # creates memory object and write png screenshot in there
                     bio = io.BytesIO()
                     bio.name = f"monitor_{i}.png"
                     img.save(bio, "PNG")
                     bio.seek(0)
+                    # send screenshot to telegram
                     await update.message.reply_photo(photo=bio, caption=f"Monitor {i}")
+            # Primary monitor only
             else:
-                # Primary monitor only
                 monitor = sct.monitors[1]
                 sct_img = sct.grab(monitor)
                 img = Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
@@ -302,7 +311,7 @@ async def wallpaper(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ==================== SCREEN RECORDING ====================
 def _screen_record_worker(stop_event: threading.Event, output_file: str):
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    with mss() as sct:
+    with MSS() as sct:
         monitor = sct.monitors[1]
         width, height = monitor["width"], monitor["height"]
         out = cv2.VideoWriter(output_file, fourcc, 10.0, (width, height))
@@ -731,9 +740,10 @@ async def post_init(app: Application):
 # ==================== MAIN ====================
 def main():
     print("=" * 55)
-    print(" Telegram Remote Administration Bot (Teaching Edition)")
-    print(f" Platform : {platform.system()}")
-    print(f" Proxy    : {current_proxy or 'None'}")
+    print(" Telegram Remote Administration Bot ")
+    print(f" Platform  : {platform.system()}")
+    print(f" Proxy     : {current_proxy or 'None'}")
+    print(f" Access for: {ALLOWED_USER_IDS}")
     print("=" * 55)
 
     request = HTTPXRequest(proxy=current_proxy, connect_timeout=30, read_timeout=30) if current_proxy else None
