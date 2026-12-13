@@ -1,11 +1,17 @@
 #### ----- Imports ----- ####
+import time
+from datetime import datetime
+
 # For Security & Dotenv
 from dotenv import load_dotenv
-from os import getenv
+from os import getenv, getcwd
+import os
 import json
+
 import asyncio
 # For Run System Commands
 from subprocess import run, getoutput, TimeoutExpired
+import subprocess
 import html
 
 # For Telegram Connection
@@ -25,8 +31,17 @@ from telegram.request import HTTPXRequest
 import io
 from mss import MSS
 from PIL import Image
-#for os command and sysinfo
-import platform
+
+import pathlib # For path Handling
+from pathlib import Path
+
+# For Wallpaper(Windows API)
+import ctypes
+from ctypes import wintypes
+# for linux Wallpaper
+import shutil
+
+import platform # for os command and sysinfo
 
 #for sysinfo
 import psutil
@@ -55,7 +70,15 @@ BOT_TOKEN = str(BOT_TOKEN)
 # --- Get Proxy URL
 #PROXY_URL = getenv("PROXY_URL")
 PROXY_URL = getenv("PROXY_URL", "").strip() or None
+
+#### ----- Global Configuration ----- ####
+# Chunking Length
 MAX_MESSAGE_LENGTH = 4000
+
+# Temp Folder for Some Operations (webcam, zip, screenrecord,...)
+TEMP_FOLDER = Path("temp_files")
+TEMP_FOLDER.mkdir(exist_ok=True)
+
 
 #### ----- Security Mechanism ----- ####
 def is_authorized(update: Update) -> bool:
@@ -105,6 +128,8 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             <code>/clipboard</code>   -  Get Clipboard Data 
             <code>/screenshot</code>  - Take Screenshot from Primary Monitor
             <code>/screenshot multi</code>  - Take Screenshot from All Monitors
+            <code>/wallpaper IMAGE_PATH</code>  - Take Screenshot from All Monitors
+            Example: <code>/wallpaper "F:\My-Pictures\Wallpaper\space.jpg"</code>
             
             <b> Test </b>
             <pre>
@@ -233,32 +258,52 @@ async def screenshot_primary(update: Update, context: ContextTypes.DEFAULT_TYPE)
     except Exception as e:
         await update.message.reply_text(f"Error taking screenshot:\n{e}")
 
-
 # ==================== SCREENSHOT - /screenshot ====================
 async def screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_authorized(update):
-        return await update.message.reply_text("Access denied.")
-        # check multi monitor or not
+        await update.message.reply_text("⛔ You don't not Access to this Bot.")
+        return
+
+    # if user send /screenshot count
+    if context.args and context.args[0].lower() == "count":
+        # create MSS object and calculate monitor counts
+        with MSS() as sct:
+            monitor_counts = len(sct.monitors) - 1
+        # send monitor counts and return
+        await update.message.reply_text(f"Number of Monitors: {monitor_counts}")
+        return
+
+
+    # Check multi monitor or not , if User enter `/screenshot multi` then multi=True
     multi = bool(context.args and context.args[0].lower() == "multi")
 
-    # send upload photo action
+    # Send upload photo action and status
     await context.bot.send_chat_action(update.effective_chat.id, ChatAction.UPLOAD_PHOTO)
-    await update.message.reply_text("Taking screenshot...")
+    if multi:
+        await update.message.reply_text("Taking screenshot from All Monitors...")
+    else:
+        await update.message.reply_text("Taking screenshot from Primary Monitor...")
 
     try:
+        # Create Screenshot
         with MSS() as sct:
+            # All monitors
             if multi:
-                # All monitors
                 for i, monitor in enumerate(sct.monitors[1:], 1):
+                    # take raw screenshot
                     sct_img = sct.grab(monitor)
+                    # convert raw screenshot to an image
                     img = Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
+                    # create buffer io object (memory)
                     bio = io.BytesIO()
+                    # save png screenshot in memory
                     bio.name = f"monitor_{i}.png"
                     img.save(bio, "PNG")
+                    # set seek on start of buffer
                     bio.seek(0)
                     await update.message.reply_photo(photo=bio, caption=f"Monitor {i}")
+            # Primary monitor only - multi=False
             else:
-                # Primary monitor only
                 monitor = sct.monitors[1]
                 sct_img = sct.grab(monitor)
                 img = Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
@@ -267,18 +312,252 @@ async def screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 img.save(bio, "PNG")
                 bio.seek(0)
                 await update.message.reply_photo(photo=bio, caption="Screenshot")
+
     except Exception as e:
         await update.message.reply_text(f"Error: {html.escape(str(e))}")
 
 
+# =============== Helper Functions for Wallpaper ================
+def set_wallpaper_win(path: str) -> bool:
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+
+    user32.SystemParametersInfoW.argtypes = [
+        wintypes.UINT,
+        wintypes.UINT,
+        wintypes.LPCWSTR,
+        wintypes.UINT
+    ]
+
+    user32.SystemParametersInfoW.restype = wintypes.BOOL
+
+    success = user32.SystemParametersInfoW(20, 0, path, 3)
+    if not success:
+        return False
+    return True
+
+def set_wallpaper_linux(path: str) -> bool:
+    # resolved path
+    path = str(pathlib.Path(path).resolve())
+    # if file not found
+    if not pathlib.Path(path).is_file():
+        return False
+
+    # Obtain Desktop Environment using Environment Variable
+    desktop = " ".join([
+        os.environ.get("XDG_CURRENT_DESKTOP", ""),
+        os.environ.get("XDG_SESSION_DESKTOP", ""),
+        os.environ.get("DESKTOP_SESSION", "")
+    ]).lower()
+
+    # Run System Command Function (For linux)
+    def run_wallpaper_cmd(cmd):
+        if not shutil.which(cmd[0]):
+            return False
+
+        try:
+            return subprocess.run(
+                cmd,
+                capture_output=True,
+                timeout=10
+            ).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+    # GNOME
+    if "gnome" in desktop:
+        uri = pathlib.Path(path).as_uri()
+
+        if not run_wallpaper_cmd([
+            "gsettings", "set",
+            "org.gnome.desktop.background",
+            "picture-uri", uri
+        ]): return False
+
+        # Set dark-mode wallpaper when supported
+        run_wallpaper_cmd([
+            "gsettings", "set",
+            "org.gnome.desktop.background",
+            "picture-uri-dark", uri
+        ])
+
+        return True
+
+    # Hyprland
+    if "hyprland" in desktop:
+        return run_wallpaper_cmd([
+            "hyprctl", "hyprpaper", "wallpaper",
+            f",{path},cover"
+        ])
+
+    # KDE Plasma
+    if "kde" in desktop or "plasma" in desktop:
+        return run_wallpaper_cmd(["plasma-apply-wallpaperimage", path])
+
+    # Cinnamon
+    if "cinnamon" in desktop:
+        return run_wallpaper_cmd([
+            "gsettings", "set",
+            "org.cinnamon.desktop.background",
+            "picture-uri", pathlib.Path(path).as_uri()
+        ])
+
+    # XFCE
+    if "xfce" in desktop:
+        if not shutil.which("xfconf-query"):
+            return False
+
+        try:
+            result = subprocess.run(
+                ["xfconf-query", "-c", "xfce4-desktop", "-l"],
+                capture_output=True,
+                text=True,
+                timeout=10
+            )
+
+            if result.returncode != 0:
+                return False
+
+            properties = [
+                p for p in result.stdout.splitlines()
+                if p.endswith("/last-image")
+            ]
+
+            if not properties:
+                return False
+
+            return all(
+                run_wallpaper_cmd([
+                    "xfconf-query", "-c", "xfce4-desktop",
+                    "-p", prop, "-s", path
+                ])
+                for prop in properties
+            )
+
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+    # MATE
+    if "mate" in desktop:
+        return run_wallpaper_cmd([
+            "gsettings", "set",
+            "org.mate.background",
+            "picture-filename", path
+        ])
+
+    return False
+
+# ==================== WALLPAPER ====================
+async def wallpaper(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_authorized(update):
+        await update.message.reply_text("⛔ You don't not Access to this Bot.")
+        return
+
+    # if path not entered
+    if not context.args:
+        return await update.message.reply_text("[Usage] <code>/wallpaper C:\\images\\bg.jpg</code>", parse_mode="HTML")
+
+    # extract PATH of Wallpaper from command
+    path = " ".join(context.args).strip().strip('"').strip("'")
+
+    # if file not founf
+    if not pathlib.Path(path).is_file():
+        return await update.message.reply_text(f"[Warning ⚠️] <b>File <code>{html.escape(str(path))}</code> not found</b>.",
+                                               parse_mode="HTML")
+
+    try:
+        # Using Windows API via ctypes
+        if platform.system() == "Windows":
+            if set_wallpaper_win(path):
+                await update.message.reply_text(
+                    f"[OK ✅] <b>Wallpaper changed successfully on {platform.system()} </b>.\n\nWallpaper Path:\n <code>{html.escape(str(path))}</code>",
+                    parse_mode="HTML")
+            else:
+                await update.message.reply_text(f"[Error ⛔] {html.escape(str(output.stderr))}", parse_mode="HTML")
+
+        # Using Linux Shell Commands based on Desktop Environment
+        else:
+            if set_wallpaper_linux(path):
+                await update.message.reply_text(
+                    f"[OK ✅] <b>Wallpaper changed successfullyon {platform.system()} </b>.\n\nWallpaper Path:\n <code>{html.escape(str(path))}</code>",
+                    parse_mode="HTML")
+            else:
+                await update.message.reply_text(f"[Error ⛔] {html.escape(str(output.stderr))}", parse_mode="HTML")
+
+    except Exception as e:
+        await update.message.reply_text(f"[Error ⛔]: {html.escape(str(e))}")
 
 
+# ==================== WEBCAM ====================
+# `/webcam` => Picture Capturing
+# `/webcam video` => Video Capturing
+async def webcam(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_authorized(update):
+        await update.message.reply_text("⛔ You don't not Access to this Bot.")
+        return
+
+    # Check Video mode or Picture Mode
+    is_video = bool(context.args and context.args[0].lower() == "video")
+
+    # Send Recording Status (Based on Video mode or Picture mode)
+    await context.bot.send_chat_action(
+        update.effective_chat.id,
+        ChatAction.UPLOAD_VIDEO if is_video else ChatAction.UPLOAD_PHOTO
+    )
+
+    # Connect to Camera (webcam)
+    cap = cv2.VideoCapture(0)
+    if not cap.isOpened():
+        return await update.message.reply_text("Cannot open webcam.")
+
+    try:
+        # Start Recording Video
+        if is_video:
+            # Create a Video File
+            filename = TEMP_FOLDER / f"webcam_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+
+            # Video Specification
+            out = cv2.VideoWriter(str(filename), fourcc, 15.0, (640, 480))
+
+            # Recording Loop
+            start = time.time()
+            while time.time() - start < 8:  # 8 seconds
+                ret, frame = cap.read()
+                if ret:
+                    out.write(frame)
+                else:
+                    break
+
+            # Release Camera
+            out.release()
+            cap.release()
+
+            # Save Video and Send to telegram
+            with open(filename, "rb") as f:
+                await update.message.reply_video(video=f, caption="Webcam video (8s)")
+            # remove temp video file
+            filename.unlink(missing_ok=True)
+
+        # Taking Picture
+        else:
+            # read a frame from webcam
+            ret, frame = cap.read()
+            cap.release()
+            if not ret:
+                return await update.message.reply_text("Failed to capture image.")
+
+            # write frame to a buffer in memory
+            _, buffer = cv2.imencode(".jpg", frame)
+            bio = io.BytesIO(buffer)
+            bio.name = "webcam.jpg"
+            await update.message.reply_photo(photo=bio, caption="Webcam photo")
+    except Exception as e:
+        await update.message.reply_text(f"Error: {html.escape(str(e))}")
+    finally:
+        cap.release()
 
 
-
-
-# ==================== Helper Functions ====================
-# --- Helper functions for sysinfo & netinfo Functions
+# =============== Helper Functions for sysinfo & netinfo ================
 def _bytes_to_gb(bytes_val: int) -> float:
     """Convert bytes to gigabytes with two decimal places."""
     return round(bytes_val / (1024**3), 2)
@@ -437,6 +716,8 @@ def main():
     application.add_handler(CommandHandler("cmd", run_system_command))
     application.add_handler(CommandHandler("screenshot_primary", screenshot_primary))
     application.add_handler(CommandHandler("screenshot", screenshot))
+    application.add_handler(CommandHandler("wallpaper", wallpaper))
+    application.add_handler(CommandHandler("webcam", webcam))
     application.add_handler(CommandHandler("sysinfo", sysinfo_command))
     application.add_handler(CommandHandler("netinfo", netinfo_command))
 

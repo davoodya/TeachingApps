@@ -18,8 +18,10 @@ import numpy as np
 import psutil
 import pyaudio
 from dotenv import load_dotenv
+
 from mss import MSS
 from PIL import Image
+
 from telegram import BotCommand, Update
 from telegram.constants import ChatAction
 from telegram.ext import (
@@ -368,27 +370,38 @@ async def screenrecord(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ==================== WEBCAM ====================
+# `/webcam` => Picture Capturing
+# `/webcam video` => Video Capturing
 async def webcam(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_authorized(update):
-        return await update.message.reply_text("Access denied.")
+        await update.message.reply_text("⛔ You don't not Access to this Bot.")
+        return
 
+    # Check Video mode or Picture Mode
     is_video = bool(context.args and context.args[0].lower() == "video")
 
+    # Send Recording Status (Based on Video mode or Picture mode)
     await context.bot.send_chat_action(
         update.effective_chat.id,
         ChatAction.UPLOAD_VIDEO if is_video else ChatAction.UPLOAD_PHOTO
     )
 
+    # Connect to Camera (webcam)
     cap = cv2.VideoCapture(0)
     if not cap.isOpened():
         return await update.message.reply_text("Cannot open webcam.")
 
     try:
+        # Start Recording Video
         if is_video:
+            # Create a Video File
             filename = TEMP_FOLDER / f"webcam_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
             fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+
+            # Video Specification
             out = cv2.VideoWriter(str(filename), fourcc, 15.0, (640, 480))
 
+            # Recording Loop
             start = time.time()
             while time.time() - start < 8:  # 8 seconds
                 ret, frame = cap.read()
@@ -397,25 +410,34 @@ async def webcam(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 else:
                     break
 
+            # Release Camera
             out.release()
             cap.release()
 
+            # Save Video and Send to telegram
             with open(filename, "rb") as f:
                 await update.message.reply_video(video=f, caption="Webcam video (8s)")
+            # remove temp video file
             filename.unlink(missing_ok=True)
+
+        # Taking Picture
         else:
+            # read a frame from webcam
             ret, frame = cap.read()
             cap.release()
             if not ret:
                 return await update.message.reply_text("Failed to capture image.")
 
+            # write frame to a buffer in memory
             _, buffer = cv2.imencode(".jpg", frame)
             bio = io.BytesIO(buffer)
             bio.name = "webcam.jpg"
             await update.message.reply_photo(photo=bio, caption="Webcam photo")
     except Exception as e:
         await update.message.reply_text(f"Error: {html.escape(str(e))}")
+    finally:
         cap.release()
+
 
 
 # ==================== MICROPHONE ====================
