@@ -35,6 +35,9 @@ from PIL import Image
 import pathlib # For path Handling
 from pathlib import Path
 
+# for webcam
+import cv2
+
 # For Wallpaper(Windows API)
 import ctypes
 from ctypes import wintypes
@@ -490,6 +493,7 @@ async def wallpaper(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ==================== WEBCAM ====================
 # `/webcam` => Picture Capturing
 # `/webcam video` => Video Capturing
+
 async def webcam(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_authorized(update):
         await update.message.reply_text("⛔ You don't not Access to this Bot.")
@@ -498,15 +502,43 @@ async def webcam(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Check Video mode or Picture Mode
     is_video = bool(context.args and context.args[0].lower() == "video")
 
-    # Send Recording Status (Based on Video mode or Picture mode)
+    # Get video duration
+    video_second = 8
+    MAX_VIDEO_SECONDS = 120
+
+    # Validate video_second
+    if is_video and len(context.args) > 1:
+        try:
+            video_second = int(context.args[1].strip())
+
+            # video_second should be greater than zero
+            if video_second <= 0:
+                return await update.message.reply_text(
+                    "Duration must be greater than zero."
+                )
+
+            # video_second should be lower than MAX_VIDEO_SECONDS
+            if video_second > MAX_VIDEO_SECONDS:
+                return await update.message.reply_text(
+                    f"Maximum recording duration is {MAX_VIDEO_SECONDS} seconds."
+                )
+
+        except ValueError:
+            return await update.message.reply_text(
+                "Invalid duration. Example: /webcam video 10"
+            )
+
+    # Send Recording Status
     await context.bot.send_chat_action(
         update.effective_chat.id,
         ChatAction.UPLOAD_VIDEO if is_video else ChatAction.UPLOAD_PHOTO
     )
 
-    # Connect to Camera (webcam)
+    # Connect to Camera
     cap = cv2.VideoCapture(0)
+
     if not cap.isOpened():
+        cap.release()
         return await update.message.reply_text("Cannot open webcam.")
 
     try:
@@ -517,44 +549,400 @@ async def webcam(update: Update, context: ContextTypes.DEFAULT_TYPE):
             fourcc = cv2.VideoWriter_fourcc(*"mp4v")
 
             # Video Specification
-            out = cv2.VideoWriter(str(filename), fourcc, 15.0, (640, 480))
+            out = cv2.VideoWriter(str(filename), fourcc, 30.0, (640, 480))
 
-            # Recording Loop
-            start = time.time()
-            while time.time() - start < 8:  # 8 seconds
-                ret, frame = cap.read()
-                if ret:
-                    out.write(frame)
-                else:
-                    break
+            if not out.isOpened():
+                out.release()
+                return await update.message.reply_text(
+                    "Cannot initialize video writer."
+                )
+
+            try:
+                # Recording Loop
+                start = time.time()
+
+                while time.time() - start < video_second:
+                    ret, frame = cap.read()
+
+                    if ret:
+                        out.write(frame)
+                    else:
+                        break
+            finally:
+                # Release Video Writer
+                out.release()
 
             # Release Camera
-            out.release()
             cap.release()
 
-            # Save Video and Send to telegram
+            # Save Video and Send to Telegram
             with open(filename, "rb") as f:
-                await update.message.reply_video(video=f, caption="Webcam video (8s)")
-            # remove temp video file
+                await update.message.reply_video(
+                    video=f,
+                    caption=f"Webcam video ({video_second}s)"
+                )
+
+            # Remove temporary video file
             filename.unlink(missing_ok=True)
 
         # Taking Picture
         else:
-            # read a frame from webcam
+            # Read a frame from webcam
             ret, frame = cap.read()
             cap.release()
+
             if not ret:
                 return await update.message.reply_text("Failed to capture image.")
 
-            # write frame to a buffer in memory
+            # Write frame to a buffer in memory
             _, buffer = cv2.imencode(".jpg", frame)
             bio = io.BytesIO(buffer)
             bio.name = "webcam.jpg"
-            await update.message.reply_photo(photo=bio, caption="Webcam photo")
+
+            await update.message.reply_photo(
+                photo=bio,
+                caption="Webcam photo"
+            )
+
     except Exception as e:
         await update.message.reply_text(f"Error: {html.escape(str(e))}")
+
     finally:
         cap.release()
+
+
+async def webcam2(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_authorized(update):
+        await update.message.reply_text("⛔ You don't have access to this Bot.")
+        return
+
+    # Check Video mode or Picture Mode
+    is_video = bool(context.args and context.args[0].lower() == "video")
+
+    # Get video duration
+    video_second = 8
+    MAX_VIDEO_SECONDS = 120
+
+    if is_video and len(context.args) > 1:
+        try:
+            video_second = int(context.args[1].strip())
+
+            if video_second <= 0:
+                return await update.message.reply_text(
+                    "Duration must be greater than zero."
+                )
+
+            if video_second > MAX_VIDEO_SECONDS:
+                return await update.message.reply_text(
+                    f"Maximum recording duration is {MAX_VIDEO_SECONDS} seconds."
+                )
+
+        except ValueError:
+            return await update.message.reply_text(
+                "Invalid duration. Example: /webcam video 10"
+            )
+
+    # Video configuration
+    fps = 15
+    frame_width = 640
+    frame_height = 480
+
+    # Calculate exact number of frames
+    total_frames = video_second * fps if is_video else 0
+
+    # Send Recording Status
+    await context.bot.send_chat_action(
+        update.effective_chat.id,
+        ChatAction.UPLOAD_VIDEO if is_video else ChatAction.UPLOAD_PHOTO
+    )
+
+    # Connect to Camera
+    cap = cv2.VideoCapture(0)
+
+    if not cap.isOpened():
+        cap.release()
+        return await update.message.reply_text("Cannot open webcam.")
+
+    filename = None
+    out = None
+
+    try:
+        # Start Recording Video
+        if is_video:
+            # Create Video File
+            filename = TEMP_FOLDER / (
+                f"webcam_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
+            )
+
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+
+            # Initialize Video Writer
+            out = cv2.VideoWriter(
+                str(filename),
+                fourcc,
+                fps,
+                (frame_width, frame_height)
+            )
+
+            if not out.isOpened():
+                raise RuntimeError("Cannot initialize video writer.")
+
+            # Recording Loop
+            start = time.perf_counter()
+            frame_interval = 1.0 / fps
+
+            for frame_index in range(total_frames):
+
+                # Capture Frame
+                ret, frame = cap.read()
+
+                if not ret:
+                    raise RuntimeError(
+                        f"Failed to capture frame {frame_index + 1}."
+                    )
+
+                # Resize Frame
+                frame = cv2.resize(
+                    frame,
+                    (frame_width, frame_height)
+                )
+
+                # Write Frame
+                out.write(frame)
+
+                # Maintain Recording FPS
+                next_frame_time = start + (
+                    (frame_index + 1) * frame_interval
+                )
+
+                remaining = next_frame_time - time.perf_counter()
+
+                if remaining > 0:
+                    time.sleep(remaining)
+
+            # Release Video Writer
+            out.release()
+            out = None
+
+            # Release Camera
+            cap.release()
+
+            # Send Video to Telegram
+            with open(filename, "rb") as f:
+                await update.message.reply_video(
+                    video=f,
+                    caption=f"Webcam video ({video_second}s)"
+                )
+
+        # Taking Picture
+        else:
+            # Read Frame
+            ret, frame = cap.read()
+
+            if not ret:
+                raise RuntimeError("Failed to capture image.")
+
+            # Encode Image
+            _, buffer = cv2.imencode(".jpg", frame)
+
+            bio = io.BytesIO(buffer)
+            bio.name = "webcam.jpg"
+
+            await update.message.reply_photo(
+                photo=bio,
+                caption="Webcam photo"
+            )
+
+    except Exception as e:
+        await update.message.reply_text(
+            f"Error: {html.escape(str(e))}"
+        )
+
+    finally:
+        # Release Resources
+        if out is not None:
+            out.release()
+
+        cap.release()
+
+        # Remove Temporary Video
+        if filename is not None:
+            filename.unlink(missing_ok=True)
+
+
+async def webcam3(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_authorized(update):
+        await update.message.reply_text("⛔ You don't have access to this Bot.")
+        return
+
+    # Check Video mode or Picture Mode
+    is_video = bool(context.args and context.args[0].lower() == "video")
+
+    # If video mode on
+    if is_video:
+        # Get video duration
+        video_second = 8
+        MAX_VIDEO_SECONDS = 120
+
+        # if video second entered
+        if len(context.args) > 1:
+            try:
+                video_second = int(context.args[1].strip())
+
+                # Video second should be 0 to 120
+                if not 0 < video_second <= MAX_VIDEO_SECONDS:
+                    return await update.message.reply_text(
+                        f"Duration must be between 1 and {MAX_VIDEO_SECONDS} seconds."
+                    )
+
+            # raise when input second not a number
+            except ValueError:
+                return await update.message.reply_text(
+                    "Invalid duration. Example: /webcam video 10"
+                )
+
+        # Video configuration
+        fps = 15
+        frame_width = 640
+        frame_height = 480
+
+        total_frames = video_second * fps
+
+
+    # Send Recording Status
+    await context.bot.send_chat_action(
+        update.effective_chat.id,
+        ChatAction.UPLOAD_VIDEO if is_video else ChatAction.UPLOAD_PHOTO
+    )
+
+    # Connect to Camera
+    cap = cv2.VideoCapture(0)
+
+    if not cap.isOpened():
+        cap.release()
+        return await update.message.reply_text("Cannot open webcam.")
+
+    filename = None
+    out = None
+
+    try:
+        # Start Recording Video
+        if is_video:
+            filename = TEMP_FOLDER / (
+                f"webcam_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
+            )
+
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+
+            out = cv2.VideoWriter(
+                str(filename),
+                fourcc,
+                fps,
+                (frame_width, frame_height)
+            )
+
+            if not out.isOpened():
+                raise RuntimeError("Cannot initialize video writer.")
+
+            # Recording Variables
+            start_time = None
+            last_frame = None
+            next_frame = 0
+
+            frame_interval = 1.0 / fps
+
+            # Recording Loop
+            while next_frame < total_frames:
+
+                ret, frame = cap.read()
+                timestamp = time.perf_counter()
+
+                if not ret:
+                    raise RuntimeError("Failed to capture frame.")
+
+                # Resize Frame
+                frame = cv2.resize(
+                    frame,
+                    (frame_width, frame_height)
+                )
+
+                # Set Recording Start Time
+                if start_time is None:
+                    start_time = timestamp
+                    last_frame = frame.copy()
+
+                # Calculate Frame Timestamp
+                elapsed = timestamp - start_time
+
+                if elapsed >= video_second:
+                    break
+
+                # Calculate Target Frame Index
+                target_frame = min(
+                    int(elapsed * fps),
+                    total_frames - 1
+                )
+
+                # Fill Missing Frames
+                while next_frame < target_frame:
+                    out.write(last_frame)
+                    next_frame += 1
+
+                # Write Current Frame
+                if next_frame == target_frame:
+                    out.write(frame)
+                    last_frame = frame.copy()
+                    next_frame += 1
+
+            # Fill Remaining Frames
+            while next_frame < total_frames:
+                out.write(last_frame)
+                next_frame += 1
+
+            # Release Video Writer
+            out.release()
+            out = None
+
+            # Release Camera
+            cap.release()
+
+            # Send Video to Telegram
+            with open(filename, "rb") as f:
+                await update.message.reply_video(
+                    video=f,
+                    caption=f"Webcam video ({video_second}s)"
+                )
+
+        # Taking Picture
+        else:
+            ret, frame = cap.read()
+
+            if not ret:
+                raise RuntimeError("Failed to capture image.")
+
+            _, buffer = cv2.imencode(".jpg", frame)
+
+            bio = io.BytesIO(buffer)
+            bio.name = "webcam.jpg"
+
+            await update.message.reply_photo(
+                photo=bio,
+                caption="Webcam photo"
+            )
+
+    except Exception as e:
+        await update.message.reply_text(
+            f"Error: {html.escape(str(e))}"
+        )
+
+    finally:
+        if out is not None:
+            out.release()
+
+        cap.release()
+
+        if filename is not None:
+            filename.unlink(missing_ok=True)
 
 
 # =============== Helper Functions for sysinfo & netinfo ================
@@ -718,6 +1106,7 @@ def main():
     application.add_handler(CommandHandler("screenshot", screenshot))
     application.add_handler(CommandHandler("wallpaper", wallpaper))
     application.add_handler(CommandHandler("webcam", webcam))
+    application.add_handler(CommandHandler("webcam3", webcam3))
     application.add_handler(CommandHandler("sysinfo", sysinfo_command))
     application.add_handler(CommandHandler("netinfo", netinfo_command))
 
